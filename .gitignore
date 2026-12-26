@@ -5,11 +5,11 @@ __pycache__/
 # Build artifacts
 build/
 dist/
-*.spec
 
 # Virtual environments
 venv/
 .venv/
+.venv-*/
 
 # Logs
 *.log

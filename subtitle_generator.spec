@@ -1,6 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller spec for Screen Subtitles. Build with: pyinstaller --noconfirm subtitle_generator.spec"""
 
+import glob
+import importlib.util
+import os
+
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = []
@@ -27,36 +31,29 @@ for package in (
 hiddenimports += collect_submodules("app")
 
 
+VARIANT = os.environ.get("BUILD_VARIANT", "cpu").strip().lower()
+if VARIANT not in ("cpu", "gpu"):
+    raise SystemExit(f"BUILD_VARIANT must be 'cpu' or 'gpu', not '{VARIANT}'")
+APP_NAME = f"ScreenSubtitles-{VARIANT.upper()}"
+
+
 def _nvidia_binaries():
-    """CUDA DLLs that CTranslate2 loads at runtime for GPU transcription.
-
-    Only these three files are needed for faster-whisper on the GPU. If the
-    packages are not installed, the build still works and the app uses CPU.
-    """
-    import importlib.util
-    import os
-
-    wanted = {
-        "cublas": ["cublas64_12.dll", "cublasLt64_12.dll"],
-        "cudnn": ["cudnn64_9.dll"],
-    }
+    """All cuBLAS and cuDNN DLLs. A GPU build stops if they are missing."""
+    spec = importlib.util.find_spec("nvidia")
+    if spec is None:
+        raise SystemExit("GPU build: run pip install -r requirements-gpu.txt first")
+    base = list(spec.submodule_search_locations)[0]
     result = []
-    try:
-        spec = importlib.util.find_spec("nvidia")
-        base = list(spec.submodule_search_locations)[0]
-    except Exception:
-        return result
-    for pkg, names in wanted.items():
-        for name in names:
-            src = os.path.join(base, pkg, "bin", name)
-            if os.path.isfile(src):
-                result.append((src, os.path.join("nvidia", pkg, "bin")))
-            else:
-                print(f"warning: CUDA library not found: {src}")
+    for pkg in ("cublas", "cudnn"):
+        dlls = glob.glob(os.path.join(base, pkg, "bin", "*.dll"))
+        if not dlls:
+            raise SystemExit(f"GPU build: no {pkg} DLLs found")
+        result += [(src, os.path.join("nvidia", pkg, "bin")) for src in dlls]
     return result
 
 
-binaries += _nvidia_binaries()
+if VARIANT == "gpu":
+    binaries += _nvidia_binaries()
 
 a = Analysis(
     ["main.py"],
@@ -87,8 +84,7 @@ a = Analysis(
         "cryptography",
         "notebook",
         "jupyter",
-        # nvidia-cublas-cu12 / nvidia-cudnn-cu12 are huge; only the three
-        # DLLs above are bundled, on purpose.
+        # The DLLs needed by the GPU build are added explicitly above.
         "nvidia.cublas",
         "nvidia.cudnn",
         "nvidia.cuda_nvrtc",
@@ -116,5 +112,5 @@ coll = COLLECT(
     a.datas,
     strip=False,
     upx=False,
-    name="ScreenSubtitles",
+    name=APP_NAME,
 )

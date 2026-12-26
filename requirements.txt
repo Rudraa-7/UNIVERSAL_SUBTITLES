@@ -1,10 +1,8 @@
 soundcard>=0.4.4
-faster-whisper>=1.2.0
+faster-whisper>=1.2.1
 onnxruntime>=1.17
 numpy>=1.24
 PySide6>=6.7
-# CUDA libraries for GPU transcription on Windows (optional, ~1.8 GB):
-nvidia-cublas-cu12; sys_platform == "win32"
-nvidia-cudnn-cu12; sys_platform == "win32"
+# GPU support: pip install -r requirements-gpu.txt
 # Build only:
 # pyinstaller>=6.0
