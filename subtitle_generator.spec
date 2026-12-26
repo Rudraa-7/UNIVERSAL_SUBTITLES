@@ -12,6 +12,7 @@ binaries = []
 hiddenimports = []
 
 for package in (
+    "moonshine_voice",
     "faster_whisper",
     "ctranslate2",
     "onnxruntime",

@@ -1,4 +1,5 @@
 soundcard>=0.4.4
+moonshine-voice>=0.1.6
 faster-whisper>=1.2.1
 onnxruntime>=1.17
 numpy>=1.24

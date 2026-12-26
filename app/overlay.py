@@ -1,5 +1,8 @@
 """Always-on-top subtitle overlay. Clicks pass through to the app below."""
 
+import html
+import os
+
 from PySide6.QtCore import QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication
 from PySide6.QtWidgets import (
@@ -16,6 +19,8 @@ class SubtitleOverlay(QWidget):
 
     PAD_X = 26
     PAD_Y = 12
+    TYPE_INTERVAL_MS = 25  # time between typing steps
+    CATCH_UP_STEPS = 30  # any backlog is typed in about this many steps
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -65,6 +70,14 @@ class SubtitleOverlay(QWidget):
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self.hide)
 
+        self._text = ""
+        self._shown = 0
+        self._step = 1
+        self._hold_ms = 0
+        self._type_timer = QTimer(self)
+        self._type_timer.setInterval(self.TYPE_INTERVAL_MS)
+        self._type_timer.timeout.connect(self._type_next)
+
     # ------------------------------------------------------------------ api
     def show_text(self, text: str, font_px: int, hold_ms: int, screen=None) -> None:
         """Show text on the given screen for hold_ms milliseconds."""
@@ -86,7 +99,14 @@ class SubtitleOverlay(QWidget):
             text,
         )
 
-        self._label.setText(text)
+        # Keep what is already typed and still matches, so that a longer
+        # partial result continues typing instead of starting again.
+        previous = self._text[: self._shown] if self.isVisible() else ""
+        self._shown = len(os.path.commonprefix([previous, text]))
+        self._text = text
+        self._step = max(1, -(-(len(text) - self._shown) // self.CATCH_UP_STEPS))
+        self._hold_ms = max(500, int(hold_ms))
+        self._render()
         self._label.setFixedSize(
             QSize(min(max_text_w, rect.width() + 4), rect.height() + 4)
         )
@@ -101,8 +121,29 @@ class SubtitleOverlay(QWidget):
         self._hide_timer.stop()
         self.show()
         self.raise_()
-        self._hide_timer.start(max(500, int(hold_ms)))
+        if self._shown < len(text):
+            self._type_timer.start()
+        else:
+            self._type_timer.stop()
+            self._hide_timer.start(self._hold_ms)
+
+    def _type_next(self) -> None:
+        self._shown = min(len(self._text), self._shown + self._step)
+        self._render()
+        if self._shown >= len(self._text):
+            self._type_timer.stop()
+            # The reading time starts after the last character appears.
+            self._hide_timer.start(self._hold_ms)
+
+    def _render(self) -> None:
+        # The untyped part is transparent, so words do not move while typing.
+        typed = html.escape(self._text[: self._shown])
+        rest = html.escape(self._text[self._shown :])
+        self._label.setText(f'{typed}<span style="color: transparent;">{rest}</span>')
 
     def hide_now(self) -> None:
+        self._type_timer.stop()
+        self._text = ""
+        self._shown = 0
         self._hide_timer.stop()
         self.hide()

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from .audio_capture import AudioCaptureThread, SpeechBuffer
+from .moonshine_engine import MoonshineThread
 from .overlay import SubtitleOverlay
 from .transcriber import TranscribeThread
 
@@ -222,6 +223,14 @@ class ControlWindow(QMainWindow):
             )
             return
 
+        if self._use_moonshine():
+            self._transcriber = MoonshineThread(device)
+            self._connect_transcriber()
+            self._capture = None  # Moonshine records the audio itself
+            self._begin_running()
+            self._transcriber.start()
+            return
+
         self._speech_queue = queue.Queue(maxsize=8)
         self._speech_buffer = SpeechBuffer()
 
@@ -232,10 +241,7 @@ class ControlWindow(QMainWindow):
             speech_queue=self._speech_queue,
             speech_buffer=self._speech_buffer,
         )
-        self._transcriber.ready.connect(self._on_ready)
-        self._transcriber.status.connect(self._on_status)
-        self._transcriber.result.connect(self._on_result)
-        self._transcriber.error.connect(self._on_error)
+        self._connect_transcriber()
 
         self._capture = AudioCaptureThread(
             device, self._speech_queue, speech_buffer=self._speech_buffer
@@ -243,13 +249,35 @@ class ControlWindow(QMainWindow):
         self._capture.speech_started.connect(self._on_speech_started)
         self._capture.error.connect(self._on_error)
 
+        self._begin_running()
+        self._transcriber.start()
+        self._capture.start()
+
+    def _use_moonshine(self) -> bool:
+        """Moonshine is used for English when the app will run on the CPU."""
+        if self.language_combo.currentData() != "en":
+            return False
+        device_type = self.device_type_combo.currentData()
+        if device_type != "auto":
+            return device_type == "cpu"
+        try:
+            import ctranslate2
+
+            return ctranslate2.get_cuda_device_count() == 0
+        except Exception:  # noqa: BLE001
+            return True
+
+    def _connect_transcriber(self) -> None:
+        self._transcriber.ready.connect(self._on_ready)
+        self._transcriber.status.connect(self._on_status)
+        self._transcriber.result.connect(self._on_result)
+        self._transcriber.error.connect(self._on_error)
+
+    def _begin_running(self) -> None:
         self._running = True
         self._model_info = ""
         self._set_running_ui(True)
         self._set_status("Starting …")
-
-        self._transcriber.start()
-        self._capture.start()
 
     def _stop(self, error: str | None = None) -> None:
         capture, transcriber, speech_queue = (
